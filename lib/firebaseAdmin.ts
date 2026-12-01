@@ -15,18 +15,26 @@ import "server-only";
 import { Firestore } from "./firestoreRest";
 
 let cached: Firestore | null | undefined;
+let problem: string | null = null;
+
+/**
+ * Why there is no Firestore handle, in words fit for the admin login page:
+ * names the missing variables (never their values). Null when configured.
+ */
+export function firebaseProblem(): string | null {
+  getAdminDb();
+  return problem;
+}
 
 /** True only when a Firestore handle can actually be built. */
 export function isFirebaseConfigured(): boolean {
   return getAdminDb() !== null;
 }
 
-function hasCredentialEnv(): boolean {
-  return Boolean(
-    process.env.FIREBASE_PROJECT_ID &&
-      process.env.FIREBASE_CLIENT_EMAIL &&
-      process.env.FIREBASE_PRIVATE_KEY,
-  );
+const REQUIRED_ENV = ["FIREBASE_PROJECT_ID", "FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"];
+
+function missingEnv(): string[] {
+  return REQUIRED_ENV.filter((name) => !process.env[name]?.trim());
 }
 
 /**
@@ -62,18 +70,21 @@ function normalisePrivateKey(raw: string): string {
 export function getAdminDb(): Firestore | null {
   if (cached !== undefined) return cached;
 
-  if (!hasCredentialEnv()) {
-    console.error(
-      "[firebase] FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY must all " +
-        "be set. Admin sign-in and lead capture need them.",
-    );
+  const missing = missingEnv();
+  if (missing.length) {
+    problem =
+      `Missing server environment variable${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}. ` +
+      "Add them as runtime variables/secrets of the deployed site, then redeploy.";
+    console.error(`[firebase] ${problem}`);
     cached = null;
     return cached;
   }
 
   try {
     const privateKey = normalisePrivateKey(process.env.FIREBASE_PRIVATE_KEY!);
-    if (!privateKey.includes("BEGIN")) throw new Error("FIREBASE_PRIVATE_KEY is not a PEM key");
+    if (!privateKey.includes("BEGIN PRIVATE KEY")) {
+      throw new Error("FIREBASE_PRIVATE_KEY is not a PEM key");
+    }
     cached = new Firestore({
       projectId: process.env.FIREBASE_PROJECT_ID!.trim(),
       clientEmail: process.env.FIREBASE_CLIENT_EMAIL!.trim(),
@@ -82,6 +93,9 @@ export function getAdminDb(): Firestore | null {
   } catch (err) {
     // Almost always a mangled FIREBASE_PRIVATE_KEY: it must keep its literal
     // \n escapes, header and footer lines included.
+    problem =
+      "FIREBASE_PRIVATE_KEY is set but isn't a valid private key. Paste the whole " +
+      '"private_key" value from the service-account JSON, including the BEGIN/END lines.';
     console.error("[firebase] Could not set up Firestore:", err);
     cached = null;
   }

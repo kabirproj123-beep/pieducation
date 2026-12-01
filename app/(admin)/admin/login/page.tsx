@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { currentAdmin } from "@/lib/adminAuth";
-import { countAdmins, isFirebaseConfigured } from "@/lib/adminUsers";
+import { countAdmins } from "@/lib/adminUsers";
+import { firebaseProblem } from "@/lib/firebaseAdmin";
 import { site } from "@/lib/content";
 import BootstrapAdminForm from "./BootstrapAdminForm";
 import LoginForm from "./LoginForm";
@@ -46,18 +47,20 @@ function Card({
 export default async function AdminLoginPage() {
   if (await currentAdmin()) redirect("/admin");
 
-  // Anyone can load this page, so it never says how the site is put together.
-  // The detail goes to the server log, where it's of use.
-  const unavailable = (
-    <Card title="Sign-in is unavailable" sub="Please try again in a few minutes." />
+  // Say what's wrong. This names variables and repeats Google's error text, but
+  // never a credential value.
+  const unavailable = (reason: string) => (
+    <Card title="Sign-in is unavailable" sub="The admin panel can't reach its database.">
+      <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm leading-relaxed text-red-800">
+        {reason}
+      </p>
+    </Card>
   );
 
-  if (!isFirebaseConfigured()) {
-    console.error(
-      "[admin] Sign-in unavailable: no Firestore handle. Check FIREBASE_PROJECT_ID, " +
-        "FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY, then redeploy.",
-    );
-    return unavailable;
+  const problem = firebaseProblem();
+  if (problem) {
+    console.error(`[admin] Sign-in unavailable: ${problem}`);
+    return unavailable(problem);
   }
 
   // Reading the account list is the first real call to Firestore, so it's where
@@ -67,7 +70,11 @@ export default async function AdminLoginPage() {
     accounts = await countAdmins();
   } catch (err) {
     console.error("[admin] Sign-in unavailable: Firestore rejected the read:", err);
-    return unavailable;
+    const detail = err instanceof Error ? err.message : String(err);
+    return unavailable(
+      `Firestore rejected the request: ${detail.slice(0, 300)}. Check that FIREBASE_PROJECT_ID, ` +
+        "FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY all come from the same service-account key.",
+    );
   }
 
   // Open to anyone only while there are no accounts at all — see login/actions.ts.

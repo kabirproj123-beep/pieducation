@@ -12,6 +12,9 @@
     "binding": "ASSETS"
   },
   "observability": { "enabled": true },
+  // Keep variables set in the Cloudflare dashboard; without this every deploy
+  // deletes plain-text vars (only "Secret"-type values would survive).
+  "keep_vars": true,
   "services": [
     {
       // Self-reference; must equal "name" above. https://opennext.js.org/cloudflare/caching

@@ -18,7 +18,7 @@
  * mean mutations must be called from a Server Action; nothing else may.
  */
 import "server-only";
-import { unstable_cache, updateTag } from "next/cache";
+import { unstable_cache, unstable_noStore, updateTag } from "next/cache";
 import { getAdminDb } from "./firebaseAdmin";
 import seedJson from "@/data/colleges.json";
 import {
@@ -66,7 +66,10 @@ const bundled: College[] = (seedJson as unknown[]).map(normaliseCollege);
 
 async function read(): Promise<{ colleges: College[]; source: Source }> {
   const db = getAdminDb();
-  if (!db) return { colleges: bundled, source: "bundled" };
+  // Throw rather than return the bundled list: whatever this returns is cached
+  // for the TTL. A build with no Firebase credentials (e.g. Cloudflare's build
+  // step) would otherwise ship the bundled seed as the cached catalogue.
+  if (!db) throw new Error("Firestore is not configured");
 
   // Deliberately unguarded: a read that fails has to propagate so the cache
   // below stores nothing. See `cachedRead`.
@@ -98,6 +101,9 @@ async function readOrFallBack(): Promise<{ colleges: College[]; source: Source }
     return await cachedRead();
   } catch (err) {
     console.error("Firestore college read failed; using bundled data:", err);
+    // Don't let a page built from the fallback be cached or prerendered; the
+    // next request should try Firestore again.
+    unstable_noStore();
     return { colleges: bundled, source: "bundled" };
   }
 }
@@ -132,7 +138,10 @@ export async function getCollege(slug: string): Promise<College | undefined> {
   if (!id) return undefined;
 
   const db = getAdminDb();
-  if (!db) return bundled.find((c) => c.slug === id);
+  if (!db) {
+    unstable_noStore();
+    return bundled.find((c) => c.slug === id);
+  }
 
   try {
     const doc = await unstable_cache(
@@ -149,6 +158,7 @@ export async function getCollege(slug: string): Promise<College | undefined> {
     return doc ? normaliseCollege(doc) : bundled.find((c) => c.slug === id);
   } catch (err) {
     console.error(`Firestore read failed for college "${id}"; using bundled data:`, err);
+    unstable_noStore();
     return bundled.find((c) => c.slug === id);
   }
 }
