@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Company Cloudflare account. Pinned so a personal login can't deploy here.
+  "account_id": "ddb4c4f09feee4e369f21aacfab59789",
+  // Must match the Worker name in the Cloudflare dashboard (Workers Builds).
+  "name": "pieducation",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-30",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "observability": { "enabled": true },
+  "services": [
+    {
+      // Self-reference; must equal "name" above. https://opennext.js.org/cloudflare/caching
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "pieducation"
+    }
+  ],
+  "r2_buckets": [
+    {
+      // Created automatically by `opennextjs-cloudflare deploy` if missing.
+      "binding": "NEXT_INC_CACHE_R2_BUCKET",
+      "bucket_name": "pieducation-opennext-cache"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" },
+      { "name": "NEXT_TAG_CACHE_DO_SHARDED", "class_name": "DOShardedTagCache" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DOQueueHandler", "DOShardedTagCache"] }
+  ],
+  "images": {
+    // next/image optimisation. https://opennext.js.org/cloudflare/howtos/image
+    "binding": "IMAGES"
+  }
+}

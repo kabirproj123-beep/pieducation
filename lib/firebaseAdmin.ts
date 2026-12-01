@@ -1,7 +1,9 @@
 /**
- * Firebase Admin SDK (server only).
+ * Firestore access for the server (server only).
  *
- * Reads service-account credentials from env. NEVER import this in a client
+ * Backed by `firestoreRest.ts` (Firestore's REST API over fetch) rather than
+ * the firebase-admin SDK, whose Firestore client cannot run on Cloudflare
+ * Workers. Reads service-account credentials from env. NEVER import this in a client
  * component — it holds privileged access.
  *
  * Deliberately lazy and nullable: the site must render (and take leads) before
@@ -10,8 +12,7 @@
  * at build time on a machine with no credentials.
  */
 import "server-only";
-import { cert, getApps, initializeApp, type App } from "firebase-admin/app";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { Firestore } from "./firestoreRest";
 
 let cached: Firestore | null | undefined;
 
@@ -47,10 +48,10 @@ function normalisePrivateKey(raw: string): string {
   // A key that arrived base64-encoded has no PEM header until it's decoded.
   if (!key.includes("BEGIN")) {
     try {
-      const decoded = Buffer.from(key, "base64").toString("utf8");
+      const decoded = atob(key.replace(/\s+/g, ""));
       if (decoded.includes("BEGIN")) key = decoded;
     } catch {
-      /* not base64 — fall through and let cert() report it */
+      /* not base64 — fall through; signing will report a bad key */
     }
   }
 
@@ -71,20 +72,17 @@ export function getAdminDb(): Firestore | null {
   }
 
   try {
-    const app: App = getApps().length
-      ? getApps()[0]!
-      : initializeApp({
-          credential: cert({
-            projectId: process.env.FIREBASE_PROJECT_ID?.trim(),
-            clientEmail: process.env.FIREBASE_CLIENT_EMAIL?.trim(),
-            privateKey: normalisePrivateKey(process.env.FIREBASE_PRIVATE_KEY!),
-          }),
-        });
-    cached = getFirestore(app);
+    const privateKey = normalisePrivateKey(process.env.FIREBASE_PRIVATE_KEY!);
+    if (!privateKey.includes("BEGIN")) throw new Error("FIREBASE_PRIVATE_KEY is not a PEM key");
+    cached = new Firestore({
+      projectId: process.env.FIREBASE_PROJECT_ID!.trim(),
+      clientEmail: process.env.FIREBASE_CLIENT_EMAIL!.trim(),
+      privateKey,
+    });
   } catch (err) {
     // Almost always a mangled FIREBASE_PRIVATE_KEY: it must keep its literal
     // \n escapes, header and footer lines included.
-    console.error("[firebase] Could not initialise the Admin SDK:", err);
+    console.error("[firebase] Could not set up Firestore:", err);
     cached = null;
   }
   return cached;

@@ -50,3 +50,9 @@ service-account*.json
 
 # Local lead store (contains personal data — never commit)
 .data/
+
+# OpenNext / Cloudflare
+/.open-next/
+.wrangler/
+.dev.vars*
+!.dev.vars.example

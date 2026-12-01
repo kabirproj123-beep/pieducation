@@ -321,3 +321,24 @@ Restrained by design, and all of it honours `prefers-reduced-motion`:
 - Student reviews (the ratings shown come from source data, 29 of 192 colleges)
 - Cutoffs and exam dates — deliberately omitted, since stale numbers are worse
   than none
+
+## Deploying to Cloudflare Workers
+
+Built with [OpenNext for Cloudflare](https://opennext.js.org/cloudflare) and
+deployed by Cloudflare Workers Builds on every push to `main`. The account is
+pinned in `wrangler.jsonc` (`account_id`), and the Worker `name` there must
+match the Worker's name in the dashboard.
+
+- `npm run build` produces the Workers bundle (`.open-next/`); `npx wrangler
+  deploy` (or `npm run deploy`) ships it. Nothing has to be created by hand: the
+  R2 cache bucket is created on first deploy, and tag revalidation and
+  background ISR run on Durable Objects. R2 must be enabled on the account.
+- Runtime secrets live in the Worker's settings: `FIREBASE_PROJECT_ID`,
+  `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` (plus `CLOUDINARY_API_SECRET`
+  where used). `NEXT_PUBLIC_*` values are inlined at build time, so they must
+  also be set as build variables.
+- Test locally in the Workers runtime: `cp .env.local .dev.vars && npm run preview`.
+
+Firestore is reached through `lib/firestoreRest.ts` (REST over fetch), not
+firebase-admin: the Admin SDK's Firestore client uses `new Function`, which
+Workers forbid.
